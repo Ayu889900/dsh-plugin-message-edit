@@ -21,7 +21,7 @@ No matter how deeply conversations diverge or how many times prompts are edited,
 ## What it does
 
 - **Edit and branch.** Revise a past prompt and send: a new branch regenerates from the full context *before* that turn. This is a true rewind, not a fork that continues from the end.
-- **Edit images.** Remove existing images or add PNG, JPEG, WebP and GIF files while editing a message containing text. Kept images retain their references; new images use DSH's attachment service. The old branch is unchanged. Image-only messages are not editable yet.
+- **Edit images.** Remove existing images or add PNG, JPEG, WebP and GIF files using the file picker, paste (Ctrl+V / context menu), or file drag and drop while editing a message containing text. Plain and mixed clipboard text still pastes normally. New images use DSH's attachment service when sending; failed uploads preserve the draft and the old branch is unchanged. Web image links are not downloaded automatically. Image-only messages are not editable yet.
 - **Group sidebar branches.** Settings → Message Tree → “Group branches in the conversation list” is enabled by default. Each conversation family occupies one row; the version counter and tree still navigate its branches. Disable it to manage branches individually in the sidebar.
 - **Keep the current model.** Edits and retries use the pending model selection, or the latest actual request when no selection is pending, including its reasoning effort. Rewinding no longer restores an older model choice.
 - **Version counter.** When a message has alternatives, `‹ n/m ›` appears beneath it. The arrows move between them instantaneously.

@@ -345,6 +345,133 @@ test('editing offers image removal and cancelling restores the host gallery', as
   assert.equal(doc.querySelector('img')?.alt, 'one');
 });
 
+function transferEvent(doc, target, type, transfer) {
+  const event = new doc.defaultView.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function fileTransfer(files, text = '') {
+  return {
+    files, items: files.map(file => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+    types: files.length ? ['Files', ...(text ? ['text/plain'] : [])] : ['text/plain'],
+    getData: type => type === 'text/plain' ? text : '',
+  };
+}
+
+test('paste accepts clipboard images once and preserves native text and mixed paste', async t => {
+  const doc = await mount(t, [text('Describe this')]);
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  const textarea = doc.querySelector('textarea');
+  const file = new doc.defaultView.File(['paste-image'], 'clipboard.png', { type: 'image/png' });
+  let imageEvent, textEvent, mixedEvent, itemEvent;
+  await act(async () => {
+    imageEvent = transferEvent(doc, textarea, 'paste', fileTransfer([file]));
+    textEvent = transferEvent(doc, textarea, 'paste', fileTransfer([], 'ordinary text'));
+    mixedEvent = transferEvent(doc, textarea, 'paste', fileTransfer([file], 'caption'));
+    // Some clipboard providers expose images only through items.
+    itemEvent = transferEvent(doc, textarea, 'paste', { ...fileTransfer([file]), files: [] });
+  });
+  assert.equal(imageEvent.defaultPrevented, true);
+  assert.equal(itemEvent.defaultPrevented, true);
+  assert.equal(textEvent.defaultPrevented, false, 'Browser retains native text insertion');
+  assert.equal(mixedEvent.defaultPrevented, false, 'Image handling must not swallow accompanying text');
+  assert.equal(doc.querySelectorAll('.mtx-new-image').length, 3, 'files and items must not duplicate images');
+  await act(async () => doc.querySelector('.mtx-new-image .mtx-remove-image').click());
+  assert.equal(doc.querySelectorAll('.mtx-new-image').length, 2);
+});
+
+test('multi-file drag into editor children highlights, filters files and prevents browser navigation', async t => {
+  const doc = await mount(t, [text('Describe this')]);
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  const editor = doc.querySelector('.mtx-editor');
+  const textarea = doc.querySelector('textarea');
+  const files = [
+    new doc.defaultView.File(['a'], 'a.png', { type: 'image/png' }),
+    new doc.defaultView.File(['b'], 'b.webp', { type: 'image/webp' }),
+    new doc.defaultView.File(['c'], 'notes.txt', { type: 'text/plain' }),
+  ];
+  const transfer = fileTransfer(files);
+  // During dragover the browser protects file data, but exposes the Files type.
+  const protectedTransfer = { ...transfer, files: [], items: [] };
+  await act(async () => transferEvent(doc, editor, 'dragenter', protectedTransfer));
+  assert.ok(editor.hasAttribute('data-dragging'));
+  await act(async () => {
+    transferEvent(doc, textarea, 'dragenter', protectedTransfer);
+    transferEvent(doc, editor, 'dragleave', protectedTransfer);
+  });
+  assert.ok(editor.hasAttribute('data-dragging'), 'Moving over children keeps the highlight');
+  let dropped;
+  await act(async () => { dropped = transferEvent(doc, textarea, 'drop', transfer); });
+  assert.equal(dropped.defaultPrevented, true);
+  assert.equal(editor.hasAttribute('data-dragging'), false);
+  assert.deepEqual([...doc.querySelectorAll('.mtx-new-image-name')].map(node => node.textContent), ['a.png', 'b.webp']);
+  assert.match(doc.querySelector('.mtx-error').textContent, /notes.txt/);
+  assert.equal(transferEvent(doc, textarea, 'drop', fileTransfer([], 'https://example.test/image.png')).defaultPrevented, false);
+});
+
+test('cancelling pasted and dropped images leaves the original message intact', async t => {
+  const content = [text('Original'), photo('original')];
+  const before = structuredClone(content);
+  const doc = await mount(t, content, gallery([]));
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  const file = new doc.defaultView.File(['image'], 'new.gif', { type: 'image/gif' });
+  await act(async () => {
+    transferEvent(doc, doc.querySelector('textarea'), 'paste', fileTransfer([file]));
+    transferEvent(doc, doc.querySelector('.mtx-editor'), 'drop', fileTransfer([file]));
+  });
+  await act(async () => [...doc.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click());
+  assert.deepEqual(content, before);
+  assert.equal(doc.querySelector('img').alt, 'original');
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  assert.equal(doc.querySelectorAll('.mtx-new-image').length, 0);
+  assert.equal(doc.querySelectorAll('.mtx-remove-image').length, 1);
+});
+
+test('pasted and dropped images submit together; a failed upload preserves the draft for retry', async t => {
+  const submitted = [];
+  let responseReady;
+  let failed = true;
+  const doc = await mount(t, [text('Describe this'), photo('keep')], undefined, {
+    fetch: async (_url, init) => {
+      if (init?.method !== 'POST') return { ok: true, json: async () => ({ versions: [] }) };
+      submitted.push(JSON.parse(init.body));
+      responseReady();
+      return { ok: !failed, json: async () => failed ? { error: 'upload failed' } : { sessionId: 'session-test' } };
+    },
+  });
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  const png = new doc.defaultView.File(['png-bytes'], 'paste.png', { type: 'image/png' });
+  const jpeg = new doc.defaultView.File(['jpeg-bytes'], 'drop.jpg', { type: 'image/jpeg' });
+  await act(async () => {
+    transferEvent(doc, doc.querySelector('textarea'), 'paste', fileTransfer([png]));
+    transferEvent(doc, doc.querySelector('.mtx-editor'), 'drop', fileTransfer([jpeg]));
+  });
+  for (const retry of [false, true]) {
+    failed = !retry;
+    const response = new Promise(resolve => { responseReady = resolve; });
+    await act(async () => {
+      doc.querySelector('[data-primary]').click();
+      await response;
+    });
+    if (!retry) {
+      assert.match(doc.querySelector('.mtx-error').textContent, /upload failed/);
+      assert.equal(doc.querySelector('textarea').value, 'Describe this');
+      assert.equal(doc.querySelectorAll('.mtx-new-image').length, 2);
+    }
+  }
+  assert.deepEqual(submitted[0], submitted[1]);
+  assert.deepEqual(submitted[1].images, {
+    keepAttachmentIds: ['sha256:keep'],
+    uploads: [
+      { mediaType: 'image/png', data: Buffer.from('png-bytes').toString('base64'), name: 'paste.png' },
+      { mediaType: 'image/jpeg', data: Buffer.from('jpeg-bytes').toString('base64'), name: 'drop.jpg' },
+    ],
+  });
+  assert.equal(doc.querySelector('textarea'), null);
+});
+
 test('editing submits removed images and newly selected files', async t => {
   let submitted;
   let submittedResolve;

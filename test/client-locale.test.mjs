@@ -38,7 +38,7 @@ test('all locale keys and placeholder multisets match the English dictionary', (
   const { dictionaries, dispose } = apply(createLocale());
   try {
     const keys = Object.keys(dictionaries.en).sort();
-    assert.equal(keys.length, 49);
+    assert.equal(keys.length, 51);
     const tokens = value => [...value.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
     for (const language of ['ru', 'zh']) {
       assert.deepEqual(Object.keys(dictionaries[language]).sort(), keys);

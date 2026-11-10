@@ -521,6 +521,20 @@ function imageParts(content) {
   return out;
 }
 
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+function transferFiles(transfer) {
+  const files = Array.from(transfer?.files || []);
+  if (files.length) return files;
+  return Array.from(transfer?.items || []).filter(item => item.kind === 'file')
+    .map(item => item.getAsFile()).filter(Boolean);
+}
+
+function hasTransferredFiles(transfer) {
+  return Array.from(transfer?.types || []).includes('Files')
+    || Array.from(transfer?.items || []).some(item => item.kind === 'file');
+}
+
 function encodeImageFile(file) {
   return new Promise(function (resolve, reject) {
     const reader = new FileReader();
@@ -840,6 +854,8 @@ const CSS = [
   // Inline editor, ChatGPT-style: the bubble grows into an editing surface
   // with Cancel / Send below-right.
   '.mtx-editor{width:min(85%,720px);background:var(--dsw-alias-interactive-bg-hover,rgba(140,140,150,.14));border-radius:16px;padding:12px 16px;display:flex;flex-direction:column;gap:10px}',
+  '.mtx-editor[data-dragging]{outline:2px dashed var(--dsw-alias-state-business-primary);outline-offset:2px}',
+  '.mtx-drop-hint{font-size:12px;color:var(--dsw-alias-label-secondary);pointer-events:none}',
   '.mtx-textarea{width:100%;min-height:72px;resize:vertical;border:0;outline:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:15px;line-height:26px}',
   '.mtx-editor-actions{display:flex;justify-content:flex-end;gap:8px}',
   '.mtx-btn{padding:6px 16px;border-radius:999px;border:1px solid var(--dsw-alias-border-secondary,rgba(128,128,128,.3));background:transparent;font:inherit;font-size:13px;color:var(--dsw-alias-label-primary);cursor:pointer}',
@@ -1092,6 +1108,8 @@ return {
         images: '{count} image(s) kept as-is',
         imageAdd: 'Add images',
         imageRemove: 'Remove image',
+        imageDrop: 'Drop to add images',
+        imageUnsupported: 'Unsupported files skipped: {names}. Use PNG, JPEG, WebP or GIF.',
         imageLoading: 'Loading image…',
         imageUnavailable: 'Image unavailable',
         imageOpen: 'Open image',
@@ -1143,6 +1161,8 @@ return {
         images: '{count} 张图片将原样保留',
         imageAdd: '添加图片',
         imageRemove: '移除图片',
+        imageDrop: '松开以添加图片',
+        imageUnsupported: '已跳过不支持的文件：{names}。支持 PNG、JPEG、WebP、GIF。',
         imageLoading: '图片加载中…',
         imageUnavailable: '图片不可用',
         imageOpen: '打开图片',
@@ -1194,6 +1214,8 @@ return {
         images: 'Изображений сохранено как есть: {count}',
         imageAdd: 'Добавить изображения',
         imageRemove: 'Удалить изображение',
+        imageDrop: 'Отпустите, чтобы добавить изображения',
+        imageUnsupported: 'Пропущены неподдерживаемые файлы: {names}. Используйте PNG, JPEG, WebP или GIF.',
         imageLoading: 'Загрузка изображения…',
         imageUnavailable: 'Изображение недоступно',
         imageOpen: 'Открыть изображение',
@@ -1425,6 +1447,8 @@ return {
       const [draft, setDraft] = React.useState('');
       const [keptImages, setKeptImages] = React.useState([]);
       const [addedImages, setAddedImages] = React.useState([]);
+      const [draggingImages, setDraggingImages] = React.useState(false);
+      const imageDragDepth = React.useRef(0);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
       const [copied, setCopied] = React.useState(false);
@@ -1440,8 +1464,51 @@ return {
         setDraft(text);
         setKeptImages(messageImages.map(function (part) { return part.attachment; }));
         setAddedImages([]);
+        imageDragDepth.current = 0;
+        setDraggingImages(false);
         setError(null);
         setEditing(true);
+      }
+
+      function addImageFiles(files) {
+        if (busy || !files.length) return;
+        const accepted = files.filter(file => IMAGE_TYPES.includes(file.type));
+        const rejected = files.filter(file => !IMAGE_TYPES.includes(file.type));
+        setAddedImages(items => items.concat(accepted));
+        setError(rejected.length ? t('imageUnsupported', {
+          names: rejected.map(file => file.name || file.type).join(', '),
+        }) : null);
+      }
+
+      function pasteImages(event) {
+        const files = transferFiles(event.clipboardData);
+        if (!files.length) return;
+        // Let the textarea insert mixed clipboard text at its native caret.
+        // Stop bubbling so the host composer does not also receive the files.
+        event.stopPropagation();
+        if (busy || !event.clipboardData.getData('text/plain')) event.preventDefault();
+        addImageFiles(files);
+      }
+
+      function dragImages(event) {
+        if (!hasTransferredFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = busy ? 'none' : 'copy';
+        if (event.type === 'dragenter' && !busy) {
+          imageDragDepth.current += 1;
+          setDraggingImages(true);
+        }
+      }
+
+      function dropImages(event) {
+        const files = transferFiles(event.dataTransfer);
+        if (!files.length && !hasTransferredFiles(event.dataTransfer)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        imageDragDepth.current = 0;
+        setDraggingImages(false);
+        addImageFiles(files);
       }
 
       async function submit() {
@@ -1566,17 +1633,27 @@ return {
           React.createElement('label', { className: 'mtx-add-image' },
             t('imageAdd'),
             React.createElement('input', {
-              type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true,
+              type: 'file', accept: IMAGE_TYPES.join(','), multiple: true,
               disabled: busy, onChange: function (event) {
                 const files = Array.from(event.target.files || []);
-                setAddedImages(function (items) { return items.concat(files); });
+                addImageFiles(files);
                 event.target.value = '';
               },
             })
           )
         );
         return React.createElement('div', { className: 'mtx-row' },
-          React.createElement('div', { className: 'mtx-editor' },
+          React.createElement('div', {
+            className: 'mtx-editor', 'data-dragging': draggingImages || undefined,
+            onPaste: pasteImages, onDragEnter: dragImages, onDragOver: dragImages,
+            onDragLeave: function (event) {
+              if (!imageDragDepth.current) return;
+              event.stopPropagation();
+              imageDragDepth.current -= 1;
+              if (!imageDragDepth.current) setDraggingImages(false);
+            },
+            onDrop: dropImages,
+          },
             React.createElement('textarea', {
               className: 'mtx-textarea',
               value: draft,
@@ -1587,6 +1664,7 @@ return {
                 if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
               },
             }),
+            draggingImages ? React.createElement('div', { className: 'mtx-drop-hint' }, t('imageDrop')) : null,
             imageControls,
             error ? React.createElement('div', { className: 'mtx-error' }, error) : null,
             React.createElement('div', { className: 'mtx-editor-actions' },
