@@ -20,6 +20,13 @@ async function mount(t, content, renderMessageImages, options = {}) {
   });
   dom.window.localStorage.setItem('dsh-plugin-message-tree:style', options.style ?? 'chatgpt');
   dom.window.fetch = options.fetch ?? (async () => ({ ok: true, json: async () => ({ versions: options.versions ?? [] }) }));
+  const previews = { created: [], revoked: [] };
+  dom.window.URL.createObjectURL = file => {
+    const url = `blob:https://message-edit.test/${previews.created.length}`;
+    previews.created.push({ file, url });
+    return url;
+  };
+  dom.window.URL.revokeObjectURL = url => previews.revoked.push(url);
   const previous = new Map();
   const browserErrors = [];
   dom.window.addEventListener('error', event => browserErrors.push(event.error || event.message));
@@ -85,6 +92,7 @@ async function mount(t, content, renderMessageImages, options = {}) {
   };
   await act(async () => root.render(React.createElement(component, props)));
   if (options.controls) Object.assign(options.controls, {
+    previews,
     async render(next) { Object.assign(props, next); await act(async () => root.render(React.createElement(component, props))); },
     async unmount() { await act(async () => root.unmount()); unmounted = true; },
   });
@@ -470,6 +478,34 @@ test('pasted and dropped images submit together; a failed upload preserves the d
     ],
   });
   assert.equal(doc.querySelector('textarea'), null);
+});
+
+test('draft thumbnails follow files after removal and release URLs on cancel and unmount', async t => {
+  const controls = {};
+  const doc = await mount(t, [text('Describe this')], undefined, { controls });
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  const first = new doc.defaultView.File(['first'], 'first.png', { type: 'image/png' });
+  const second = new doc.defaultView.File(['second'], 'second.png', { type: 'image/png' });
+  await act(async () => transferEvent(doc, doc.querySelector('.mtx-editor'), 'drop', fileTransfer([first, second])));
+  const thumbnails = () => [...doc.querySelectorAll('.mtx-new-image-preview')];
+  assert.deepEqual(thumbnails().map(img => img.alt), ['first.png', 'second.png']);
+  const firstUrl = thumbnails()[0].src;
+  await act(async () => doc.querySelector('.mtx-new-image .mtx-remove-image').click());
+  assert.deepEqual(thumbnails().map(img => img.alt), ['second.png']);
+  assert.ok(controls.previews.revoked.includes(firstUrl));
+  const current = controls.previews.created.find(item => item.url === thumbnails()[0].src);
+  assert.equal(current.file, second, 'Reused component must show the remaining file');
+  await act(async () => thumbnails()[0].dispatchEvent(new doc.defaultView.Event('error')));
+  assert.equal(thumbnails().length, 0);
+  assert.match(doc.querySelector('.mtx-new-image').textContent, /Image unavailable/);
+  assert.match(doc.querySelector('.mtx-new-image').textContent, /second.png/);
+  await act(async () => [...doc.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click());
+  assert.deepEqual([...controls.previews.revoked].sort(), controls.previews.created.map(item => item.url).sort());
+  await act(async () => doc.querySelector('[data-act="edit"]').click());
+  await act(async () => transferEvent(doc, doc.querySelector('textarea'), 'paste', fileTransfer([first])));
+  assert.equal(thumbnails().length, 1);
+  await controls.unmount();
+  assert.deepEqual([...controls.previews.revoked].sort(), controls.previews.created.map(item => item.url).sort());
 });
 
 test('editing submits removed images and newly selected files', async t => {

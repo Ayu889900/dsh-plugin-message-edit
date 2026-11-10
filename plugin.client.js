@@ -951,7 +951,8 @@ const CSS = [
   '.mtx-edit-images{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}',
   '.mtx-edit-image{position:relative;display:flex;align-items:center;gap:4px;max-width:180px}',
   '.mtx-edit-image .mtx-thumb{width:64px;height:48px}',
-  '.mtx-new-image{min-height:32px;padding:0 24px 0 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px}',
+  '.mtx-new-image{min-height:32px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;flex-direction:column;align-items:flex-start}',
+  '.mtx-new-image-preview{display:block;width:96px;height:72px;object-fit:contain;border-radius:4px}',
   '.mtx-new-image-name{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-secondary)}',
   '.mtx-remove-image{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border:0;border-radius:50%;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);cursor:pointer}',
   '.mtx-add-image{display:inline-flex;align-items:center;min-height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}',
@@ -1321,6 +1322,23 @@ return {
       );
     }
 
+    function DraftImagePreview({ file }) {
+      const [preview, setPreview] = React.useState(null);
+      React.useEffect(function () {
+        const urls = realGlobal().URL;
+        const url = urls.createObjectURL(file);
+        setPreview({ file, url });
+        return function () { urls.revokeObjectURL(url); };
+      }, [file]);
+      if (!preview || preview.file !== file) return null;
+      if (!preview.url) return React.createElement('span', { className: 'mtx-img' }, t('imageUnavailable'));
+      return React.createElement('img', {
+        className: 'mtx-new-image-preview', src: preview.url, alt: file.name,
+        draggable: false,
+        onError: function () { setPreview({ file, url: null }); },
+      });
+    }
+
     function ImageThumb({ attachment, loadImage }) {
       // Associate state with both inputs. A session switch can reuse a component
       // and an attachment while replacing the authorized loader; never show the
@@ -1623,6 +1641,7 @@ return {
           }),
           addedImages.map(function (file, index) {
             return React.createElement('div', { className: 'mtx-edit-image mtx-new-image', key: 'new-' + index },
+              React.createElement(DraftImagePreview, { file }),
               React.createElement('span', { className: 'mtx-new-image-name', title: file.name }, file.name),
               React.createElement('button', {
                 type: 'button', className: 'mtx-remove-image', title: t('imageRemove'), disabled: busy,
