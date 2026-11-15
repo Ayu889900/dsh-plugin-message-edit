@@ -951,6 +951,7 @@ const CSS = [
   '.mtx-edit-images{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}',
   '.mtx-edit-image{position:relative;display:flex;align-items:center;gap:4px;max-width:180px}',
   '.mtx-edit-image .mtx-thumb{width:64px;height:48px}',
+  '.mtx-edit-image .mtx-thumb img{width:100%;height:100%;max-height:100%;object-fit:contain}',
   '.mtx-new-image{min-height:32px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;flex-direction:column;align-items:flex-start}',
   '.mtx-new-image-preview{display:block;width:96px;height:72px;object-fit:contain;border-radius:4px}',
   '.mtx-new-image-name{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-secondary)}',
