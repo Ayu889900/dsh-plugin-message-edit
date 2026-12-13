@@ -1008,7 +1008,7 @@ return {
     function familyRoot(list, sessionId) {
       const seen = new Set();
       let current = list.byId[sessionId];
-      while (current && (current.parentId || current.parentSessionId) && !seen.has(current.id)) {
+      while (current && current.origin === undefined && (current.parentId || current.parentSessionId) && !seen.has(current.id)) {
         seen.add(current.id);
         const parentId = current.parentId || current.parentSessionId;
         const parent = list.byId[parentId];
@@ -1022,7 +1022,7 @@ return {
       const idsByRoot = new Map();
       const visible = new Set();
       for (const id of list.ids) {
-        if (archivedIds.has(id) || list.byId[id]?.origin === 'subagent') {
+        if (archivedIds.has(id) || ['subagent', 'side'].includes(list.byId[id]?.origin)) {
           visible.add(id);
           continue;
         }

@@ -1,18 +1,26 @@
 // Run against test/fixtures/dsh-acceptance.mjs in a disposable local DSH home.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 const base = process.argv[2] ?? 'http://127.0.0.1:61587';
 const phase = process.argv[3];
 assert.ok(phase === undefined || phase === 'fresh' || phase === 'restart', 'Phase must be fresh or restart');
 const url = new URL(base);
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), 'Use a local acceptance server');
+const launch = new URL(process.stdin.isTTY ? base : readFileSync(0, 'utf8').trim() || base);
+assert.equal(launch.origin, url.origin, 'The launch URL must belong to the local acceptance server');
+const auth = await fetch(launch, { redirect: 'manual' });
+const cookie = auth.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
+function request(path, options = {}) {
+  return fetch(`${url.origin}${path}`, { ...options, headers: { ...options.headers, cookie }, redirect: 'error' });
+}
 async function state() {
-  const response = await fetch(`${base}/qa/state`);
+  const response = await request(`/qa/state`);
   const result = await response.json();
   assert.equal(response.status, 200, JSON.stringify(result));
   return result;
 }
 async function post(body) {
-  const response = await fetch(`${base}/message-tree`, {
+  const response = await request(`/message-tree`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   const result = await response.json();
@@ -61,14 +69,14 @@ for (const id of ['session-qa-live', 'session-qa-cold']) {
   const preserved = after.sessions.find(session => session.header.id === id).events;
   assert.deepEqual(preserved.slice(0, source.events.length), source.events);
   assert.equal(preserved.filter(isUser).length, 2);
-  const treeResponse = await fetch(`${base}/message-tree?sessionId=${result.sessionId}`);
+  const treeResponse = await request(`/message-tree?sessionId=${result.sessionId}`);
   assert.equal(treeResponse.status, 200);
   const tree = await treeResponse.json();
   assert.equal(tree.versions.find(version => version.sessionId === result.sessionId).targetTurn, 1);
   const retried = await post({ action: 'retry', sessionId: result.sessionId, turn: 1, stopPrevious: true });
   const retriedState = await state();
   assert.equal(retriedState.sessions.find(session => session.header.id === retried.sessionId).header.parentSession, id);
-  const continuation = await fetch(`${base}/qa/followup`, {
+  const continuation = await request(`/qa/followup`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: result.sessionId, text: 'A later turn after the first branch.' }),
   });
@@ -78,7 +86,7 @@ for (const id of ['session-qa-live', 'session-qa-cold']) {
   const nested = await post({ action: 'edit', sessionId: result.sessionId, eventSeq: laterUser.seq,
     blockIndex: 0, text: 'Nested turn-two edit.', stopPrevious: true });
   await state();
-  const nestedTree = await (await fetch(`${base}/message-tree?sessionId=${nested.sessionId}`)).json();
+  const nestedTree = await (await request(`/message-tree?sessionId=${nested.sessionId}`)).json();
   const nestedVersion = nestedTree.versions.find(version => version.sessionId === nested.sessionId);
   assert.equal(nestedVersion.targetTurn, 2, 'The inherited turn-1 marker must not hide the new turn-2 marker');
   assert.equal(nestedVersion.parentSessionId, result.sessionId);

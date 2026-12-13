@@ -31,7 +31,7 @@ test(`native sidebar projection preserves capabilities: ${JSON.stringify(prefs)}
         if (name === 'react') return React;
         if (name === 'react/jsx-runtime') return { jsx: React.createElement };
         if (name === '@deepseek-ai/cordis') return { Service: class {} };
-        if (name === '@deepseek-ai/dsh-client-ui-slots') return {
+        if (name === '@deepseek-ai/dsh-client-ui-slots' || name === '@deepseek-ai/dsh-client-ui-slots/client') return {
           standardHookPropName: name => 'use' + name[0].toUpperCase() + name.slice(1),
         };
         return {};
@@ -42,7 +42,7 @@ test(`native sidebar projection preserves capabilities: ${JSON.stringify(prefs)}
   // dropped these capabilities and failed with "useHostInfo is not a function".
   const modules = process.env.DSH_QA_MODULES ?? fileURLToPath(new URL('../node_modules/', import.meta.url));
   const rendererSource = readFileSync(resolve(modules, '@deepseek-ai/dsh-client-ui-renderer/lib/client.js'), 'utf8');
-  runInNewContext(rendererSource.replace('exports.SlotRegistry = SlotRegistry;',
+  runInNewContext(rendererSource.replace(/exports\.SlotRegistry\s*=\s*SlotRegistry;/,
     'exports.probe = { standardKit, cachedRootInject }; exports.SlotRegistry = SlotRegistry;'), sandbox);
   const renderer = moduleValue.probe;
   const source = value => ({ getSnapshot: () => value, subscribe: () => () => {} });
@@ -115,6 +115,13 @@ test(`native sidebar projection preserves capabilities: ${JSON.stringify(prefs)}
   list = { ...list, ids: list.ids.filter(id => id !== 'root'), byId: { ...list.byId } };
   delete list.byId.root;
   render(['child', 'other', 'agent']);
+  list = { ids: ['source', 'rewound', 'edit'], byId: {
+    source: { id: 'source' },
+    rewound: { id: 'rewound', origin: 'rewind', parentId: 'source' },
+    edit: { id: 'edit', parentId: 'rewound', retainedBy: { mainView: 1 } },
+  } };
+  workspaces = { archivedSessionIds: [], items: [{ workspaceId: 'w', sessionIds: list.ids }] };
+  render(['source', 'edit']);
   restore();
   assert.equal(entry.component, NativeSidebar);
 });

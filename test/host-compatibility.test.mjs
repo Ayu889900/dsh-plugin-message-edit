@@ -140,6 +140,7 @@ for (const modern of [false, true]) {
       assert.equal(child.events.filter(event => event.type === 'user/message').length, 1);
       assert.equal(child.session.header.parentSession, 'source');
       assert.equal(modern ? child.session.inheritedEventCount : child.session.header.seedLength, modern ? 3 : 1);
+      assert.deepEqual(h.creations[0].parentSource, { sessionId: 'source', endSeq: 1 });
       assert.equal(child.events[1].type, 'message-tree/version');
       assert.equal(child.events[1].ignorable, true);
       assert.deepEqual(h.attached, [childId]);
@@ -202,6 +203,18 @@ test('unreadable live history returns an actionable error without creating a bra
   assert.equal(result.status, 409);
   assert.match(result.body.error, /snapshotEvents\(\)/);
   assert.equal(h.creations.length, 0);
+});
+
+test('native children are separate from plugin branches even with the same parent and directory', async () => {
+  const h = harness(true);
+  for (const origin of ['side', 'subagent', 'rewind']) {
+    const header = { id: origin, origin, cwd: '/qa', parentSession: 'source', isSeeded: true };
+    h.records.set(origin, { live: true, session: { header, inheritedEventCount: 0, events: [] } });
+    const ownTree = await h.request('GET', undefined, origin);
+    assert.deepEqual(ownTree.body.versions.map(v => v.sessionId), [origin]);
+  }
+  const tree = await h.request('GET');
+  assert.deepEqual(tree.body.versions.map(v => v.sessionId), ['source']);
 });
 
 test('invalid edit targets are rejected without creating a branch', async () => {
