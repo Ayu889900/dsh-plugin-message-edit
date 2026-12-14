@@ -77,7 +77,7 @@ For technical details and developer guides, see:
 
 ## Compatibility
 
-This fork supports DSH `0.3.0-rc.1` with JSONL and SQLite session storage.
+This fork accepts DSH `0.3.0` release candidates starting with `rc.1`. JSONL and SQLite session storage have been tested on `rc.1` and `rc.2`.
 
 Upstream version `1.5.0`: Support official DSH `0.2.1-rc.5` while retaining `0.2.0-rc.2` and `0.2.1-rc.2` compatibility. Declared host compatibility ranges (`peerDependencies` and `engines.dsh`) explicitly include `0.2.1-rc.5` (`>=0.2.0-rc.2 <0.3.0-0 || 0.2.1-rc.2 || 0.2.1-rc.5`). Verified on official `0.2.0-rc.2`, `0.2.1-rc.2`, and `0.2.1-rc.5` runtimes for fresh and restart acceptance, user message edits with retained images, version navigation, retry branching, and 400px More-menu navigation.
 
@@ -95,7 +95,7 @@ Version `1.2.0`: Unarchive a version through `workspaceRegistry.unarchiveSession
 
 Version `1.1.0`: Fix seeded edit/retry creation, clear inherited pending input before publication, identify version markers by session ownership, preserve reasoning effort, and read persisted branches through disposable session observations.
 
-The declared host range is `>=0.2.0-rc.2 <0.3.0-0 || 0.2.1-rc.2 || 0.2.1-rc.5 || 0.3.0-rc.1`; official dsh `0.2.0-rc.2`, `0.2.1-rc.2`, and `0.2.1-rc.5` satisfy it. Keep the previous plugin release on older DSH. [Validation record](.github/reviews/dsh-0.2.1-rc.5.md).
+The declared host range is `>=0.2.0-rc.2 <0.3.0-0 || 0.2.1-rc.2 || 0.2.1-rc.5 || >=0.3.0-rc.1 <0.3.0`; official dsh `0.2.0-rc.2`, `0.2.1-rc.2`, and `0.2.1-rc.5` satisfy it. Keep the previous plugin release on older DSH. [Validation record](.github/reviews/dsh-0.2.1-rc.5.md).
 
 Install published versions from [npm](https://www.npmjs.com/package/dsh-plugin-message-edit). To test the current source, run `npm ci` and `npm pack`, then `dsh plugin --profile desktop add ./dsh-plugin-message-edit-1.5.0.tgz`. See the [release procedure](.github/RELEASING.md) for publication checks.
 
