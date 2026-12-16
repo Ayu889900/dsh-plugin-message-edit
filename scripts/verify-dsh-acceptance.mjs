@@ -46,13 +46,14 @@ for (const id of ['session-qa-live', 'session-qa-cold']) {
   const original = source.events.find(isUser);
   const result = await post({
     action: 'edit', sessionId: id, eventSeq: original.seq, blockIndex: 0,
-    text: 'Edited in real DSH; retain both images.', stopPrevious: true,
+    text: 'Edited in real DSH; retain both images.', stopPrevious: true, clientTimeZone: 'Asia/Shanghai',
   });
   const after = await state();
   const child = after.sessions.find(session => session.header.id === result.sessionId);
   assert.equal(child.header.isSeeded, true);
   assert.ok(Number.isSafeInteger(child.inheritedEventCount));
   const edited = child.events.findLast(isUser);
+  assert.equal(edited.data.source.clientTimeZone, 'Asia/Shanghai');
   assert.equal(edited.data.content[0].text, 'Edited in real DSH; retain both images.');
   assert.deepEqual(edited.data.content.filter(block => block.type === 'image'), original.data.content.filter(block => block.type === 'image'));
   assert.equal(child.events.filter(isUser).length, 1);
@@ -75,7 +76,9 @@ for (const id of ['session-qa-live', 'session-qa-cold']) {
   assert.equal(tree.versions.find(version => version.sessionId === result.sessionId).targetTurn, 1);
   const retried = await post({ action: 'retry', sessionId: result.sessionId, turn: 1, stopPrevious: true });
   const retriedState = await state();
-  assert.equal(retriedState.sessions.find(session => session.header.id === retried.sessionId).header.parentSession, id);
+  const sibling = retriedState.sessions.find(session => session.header.id === retried.sessionId);
+  assert.equal(sibling.header.parentSession, id);
+  assert.equal(sibling.events.findLast(isUser).data.source.clientTimeZone, 'Asia/Shanghai');
   const continuation = await request(`/qa/followup`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ sessionId: result.sessionId, text: 'A later turn after the first branch.' }),

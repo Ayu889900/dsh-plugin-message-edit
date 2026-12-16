@@ -538,6 +538,7 @@ test('editing submits removed images and newly selected files', async t => {
     uploads: [{ mediaType: 'image/png', data: Buffer.from('test-image').toString('base64'), name: 'new.png' }],
   });
   assert.equal(submitted.text, 'Describe this');
+  assert.equal(submitted.clientTimeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
 });
 
   test('version navigation opens the selected sibling', async t => {

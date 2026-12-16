@@ -1540,6 +1540,7 @@ return {
           const uploads = await Promise.all(addedImages.map(encodeImageFile));
           const result = await mutate({
             action: 'edit',
+            clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             sessionId: sessionId,
             eventSeq: data.seq,
             blockIndex: blockIndex,
@@ -1581,6 +1582,7 @@ return {
         try {
           const result = await mutate({
             action: 'retry', sessionId: sessionId, turn: turn, stopPrevious: prefs.stopOnEdit,
+            clientTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           });
           const currentTree = treeStore.get(sessionId);
           if (currentTree && Array.isArray(currentTree.versions)) {
