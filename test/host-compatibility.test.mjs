@@ -101,7 +101,12 @@ function harness(modern, resumed = false, attachments) {
         // the old input. Setup must clear it before create publishes the agent.
         let pending = modern;
         agent.inbox = { clear() { pending = false; } };
-        await options.setup?.({}, agent);
+        const hooks = new Map();
+        agent.hooks = hooks;
+        await options.setup?.({ on(name, listener) {
+          hooks.set(name, listener);
+          return () => hooks.delete(name);
+        } }, agent);
         assert.equal(pending, false, 'Inherited pending input must not auto-run');
         return { agent, async dispose() { records.delete(options.sessionId); agents.delete(options.sessionId); } };
       },
@@ -172,6 +177,34 @@ for (const modern of [false, true]) {
     assert.equal(d.events.findLast(event => event.type === 'user/message').data.content[0].text, 'C');
   });
 }
+
+test('a branch without CUA history skips only the redundant startup reminder until real state loss', async () => {
+  const h = harness(true);
+  const branch = await h.request('POST', { action: 'retry', sessionId: 'source', turn: 2 });
+  const agent = h.agents.get(branch.body.sessionId);
+  const reminder = { source: { kind: 'ptc-mode' }, content: [{ type: 'text',
+    text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `cua_run_code`. Recreate variables.\n</system-reminder>' }] };
+  const keep = [h.prompt('normal'), { source: { kind: 'ptc-mode' }, content: [{ type: 'image' }] },
+    { source: { kind: 'time-context' } }, { source: { kind: 'model-selection' } }];
+  const enter = async () => ({ kind: 'enter', messages: [reminder, ...keep] });
+  const step = () => agent.hooks.get('agent/pre-step')({ agent }, enter);
+  assert.deepEqual((await step()).messages, keep);
+  agent.hooks.get('ptc-runtime/state-lost')({ owner: h.agents.get('source') });
+  assert.deepEqual((await step()).messages, keep);
+  agent.hooks.get('ptc-runtime/state-lost')({ owner: agent });
+  assert.equal(agent.hooks.has('agent/pre-step'), false);
+});
+
+test('only tool calls before the rewind point require a fresh environment reminder', async () => {
+  const h = harness(true);
+  const events = h.records.get('source').events;
+  events.splice(3, 0, { type: 'tool/call', data: { name: 'cua_run_code' } });
+  events.forEach((event, seq) => { event.seq = seq; });
+  for (const turn of [1, 2]) {
+    const result = await h.request('POST', { action: 'retry', sessionId: 'source', turn });
+    assert.equal(h.agents.get(result.body.sessionId).hooks.has('agent/pre-step'), turn === 1);
+  }
+});
 
 test('tree cache sees new live events without re-snapshotting an unchanged log', async () => {
   const h = harness(true);

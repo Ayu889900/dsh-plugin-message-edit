@@ -40,7 +40,7 @@ test('real DSH 0.2.0-rc.2 constructor accepts a branch and setup clears rewound 
           } },
           followup(value) { assert.equal(pending.length, 0); queued = value; },
         };
-        await options.setup({}, agent);
+        await options.setup({ on() {} }, agent);
         published = true;
         sessions.set(child.id, child);
         return { agent, async dispose() {} };
